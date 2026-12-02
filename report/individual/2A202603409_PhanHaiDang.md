@@ -1,12 +1,10 @@
 # Báo cáo cá nhân — Lab 18
 
-Đổi tên thành MSSV_HoTen.md. Thay hướng dẫn bằng phần trình bày của bạn; không dùng AI viết thay báo cáo hoặc tạo kết quả.
-
 ## 1. Thông tin
 
-- Họ và tên:
-- MSSV:
-- Lớp:
+- Họ và tên: Phan Hải Đăng
+- MSSV: 2A202603409
+- Lớp: L3, Track 2
 - Repo bài nộp:
 - Commit được nộp:
 - Python, hệ điều hành và phiên bản dependency thực tế:

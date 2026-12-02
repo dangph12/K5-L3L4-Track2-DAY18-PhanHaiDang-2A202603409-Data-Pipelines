@@ -38,7 +38,11 @@ def run_delete_visibility_drill(
     hop_shipment_id: str = "LX-HOP-001",
 ) -> Dict[str, Any]:
 
-    SHIPMENT_STATUS_DICT=[("IN_TRANSIT", 1764661000000), ("DELIVERY_FAILED", 1764662000000), ("COD_COLLECTED", 1764663000000)]
+    SHIPMENT_STATUS_DICT = [
+        ("IN_TRANSIT", 1764661000000),
+        ("DELIVERY_FAILED", 1764662000000),
+        ("COD_COLLECTED", 1764663000000),
+    ]
 
     path = Path(seed_path or RAW_DATA_DIR / "logix_shipments_seed.json")
     db = SourceDatabase()
@@ -55,15 +59,30 @@ def run_delete_visibility_drill(
 
     batch = db.extract_nightly_batch(0)
     batch_ids = [r["shipment_id"] for r in batch]
-    cdc = db.read_cdc_events("logix_m1_slot", include_tombstones=True, advance_slot=True)
+    cdc = db.read_cdc_events(
+        "logix_m1_slot", include_tombstones=True, advance_slot=True
+    )
 
     return {
         "batch_shipment_ids": batch_ids,
         "batch_saw_delete": delete_shipment_id in batch_ids,
-        "batch_saw_intermediate_failed": any(r["shipment_id"] == hop_shipment_id and r["status"] == "DELIVERY_FAILED" for r in batch),
-        "cdc_delete_events": [e for e in cdc if e["key"] == delete_shipment_id and e["value"] and e["value"]["op"] == "d"],
-        "tombstone_events": [e for e in cdc if e["key"] == delete_shipment_id and e["value"] is None],
-        "cdc_hop_statuses": [e["value"]["after"]["status"] for e in cdc if e["key"] == hop_shipment_id and e["value"] and e["value"]["after"]],
+        "batch_saw_intermediate_failed": any(
+            r["shipment_id"] == hop_shipment_id and r["status"] == "DELIVERY_FAILED"
+            for r in batch
+        ),
+        "cdc_delete_events": [
+            e
+            for e in cdc
+            if e["key"] == delete_shipment_id and e["value"] and e["value"]["op"] == "d"
+        ],
+        "tombstone_events": [
+            e for e in cdc if e["key"] == delete_shipment_id and e["value"] is None
+        ],
+        "cdc_hop_statuses": [
+            e["value"]["after"]["status"]
+            for e in cdc
+            if e["key"] == hop_shipment_id and e["value"] and e["value"]["after"]
+        ],
     }
 
 
@@ -77,16 +96,23 @@ def write_order_and_outbox_atomic(
     event_type: str = "ShipmentCreated",
     fail_after_order: bool = False,
 ) -> bool:
-    """TODO 2: Insert order into `cod_shipments` and outbox record into `outbox_events`
-    inside ONE atomic SQLite transaction (`with db.transaction():`).
+    with db.transaction():
+        db.insert_shipment(order)
 
-    If `fail_after_order=True`, raise RuntimeError AFTER inserting the order and BEFORE
-    inserting the outbox record so the transaction rolls back BOTH writes.
-    Return True on commit.
-    """
-    # TODO 2: Replace placeholder with atomic transaction implementation.
-    _ = (db, order, event_id, event_type, fail_after_order)
-    return False
+        if fail_after_order:
+            raise RuntimeError("Simulated mid-tx failure")
+
+        event = {
+            "id": event_id,
+            "aggregatetype": "Shipment",
+            "aggregateid": order["shipment_id"],
+            "type": event_type,
+            "payload": order,
+        }
+
+        db.insert_outbox_event(event)
+
+    return True
 
 
 def route_outbox_event(
@@ -94,17 +120,18 @@ def route_outbox_event(
     outbox_record: Dict[str, Any],
     topic_prefix: str = "logix",
 ) -> KafkaMessage:
-    """TODO 3: Simulate Debezium Outbox Event Router SMT.
 
-    Routing rules:
-        - Destination topic: f"{topic_prefix}.outbox.event.{outbox_record['aggregatetype']}"
-        - Kafka message key: outbox_record["aggregateid"] (guarantees per-shipment partition ordering)
-        - Kafka message value: parsed JSON dict from outbox_record["payload"]
-        - Headers: {"event_id": outbox_record["id"], "event_type": outbox_record["type"]}
-    """
-    # TODO 3: Replace placeholder with broker.produce(...) call using Outbox Event Router rules.
-    _ = (outbox_record, topic_prefix)
-    return broker.produce("placeholder.topic", key="placeholder", value=None)
+    topic = f"{topic_prefix}.outbox.event.{outbox_record['aggregatetype']}"
+
+    key = str(outbox_record["aggregateid"])
+
+    value = json.loads(outbox_record["payload"])
+    return broker.produce(
+        topic,
+        key=key,
+        value=value,
+        headers={"event_id": outbox_record["id"], "event_type": outbox_record["type"]},
+    )
 
 
 # =============================================================================
@@ -117,25 +144,11 @@ def consume_batch_with_sink(
     sink: CodSinkTable,
     crash_after_n: Optional[int] = None,
 ) -> int:
-    """TODO 4: Consume uncommitted messages from `broker` (in LSN order via `poll_ordered_by_lsn`)
-    and apply them to `sink` using at-least-once semantics (write sink BEFORE committing offset).
+    messages = broker.poll_ordered_by_lsn(topic, group_id=group_id)
 
-    Requirements:
-        1. Safely skip tombstone records (`msg.value is None`).
-        2. For sink.mode == 'merge':
-           - op in ('c', 'u', 'r'): call sink.upsert_shipment(...) using `after` fields + `lsn`
-           - op == 'd': call sink.delete_shipment(shipment_id, lsn)
-        3. For sink.mode == 'append':
-           - op in ('c', 'u', 'r'): call sink.append_shipment(...) using `after` fields + `lsn`
-           - op == 'd': ignore (append-only sink cannot delete existing rows)
-        4. If `crash_after_n` is set and processed_count == crash_after_n:
-           raise SimulatedCrashError(...) BEFORE committing offsets!
-        5. After the batch completes without crashing, commit the next offset (`msg.offset + 1`)
-           for every touched partition.
-        6. Return number of processed messages.
-    """
-    # TODO 4: Replace placeholder with at-least-once consumer loop.
-    _ = (broker, topic, group_id, sink, crash_after_n)
+    processed = 0
+    max_off
+
     return 0
 
 
@@ -251,12 +264,19 @@ def main() -> None:
     """Smoke runner so the starter executes cleanly out of the box (Gate G7)."""
     print("=== LAB 18 Smoke Run (Starter Template) ===")
     m1 = run_delete_visibility_drill()
-    print(f"[M1 Delete Visibility]  batch_saw_delete={m1['batch_saw_delete']} | tombstones={len(m1['tombstone_events'])}")
+    print(
+        f"[M1 Delete Visibility]  batch_saw_delete={m1['batch_saw_delete']} | tombstones={len(m1['tombstone_events'])}"
+    )
 
     db = SourceDatabase()
     m2_ok = write_order_and_outbox_atomic(
         db,
-        {"shipment_id": "LX-SMOKE-1", "depot_id": "HN-CG", "cod_amount_vnd": 100000, "status": "CREATED"},
+        {
+            "shipment_id": "LX-SMOKE-1",
+            "depot_id": "HN-CG",
+            "cod_amount_vnd": 100000,
+            "status": "CREATED",
+        },
         event_id="evt-smoke-1",
     )
     print(f"[M2 Outbox Atomic]      committed={m2_ok}")
@@ -277,7 +297,9 @@ def main() -> None:
     if schema_file.exists():
         schemas = json.loads(schema_file.read_text(encoding="utf-8"))
         reg = LocalSchemaRegistry(compatibility="BACKWARD")
-        r1 = check_schema_evolution_backward(reg, schemas["subject"], schemas["v1_baseline"])
+        r1 = check_schema_evolution_backward(
+            reg, schemas["subject"], schemas["v1_baseline"]
+        )
         print(f"[M5 Schema BACKWARD]    v1_compatible={r1['compatible']}")
     print("Starter template ran cleanly without crashing. Now complete TODO 1-7!")
 

@@ -157,7 +157,7 @@ def consume_batch_with_sink(
         if msg.value is not None:
             op = msg.value["op"]
             lsn = int(msg.value["lsn"])
-            if op in ("c", "u", "f"):
+            if op in ("c", "u", "r"):
                 after = msg.value["after"]
                 fn = (
                     sink.upsert_shipment

@@ -257,22 +257,29 @@ def run_slot_hygiene_drill(
     wal_alert_threshold_bytes: int = 32768,
     noise_writes: int = 12,
 ) -> Dict[str, Any]:
-    """TODO 6: Simulate stopped connector -> WAL retention alert -> recovery via heartbeat & drop slot.
+    db = SourceDatabase()
+    slot_name = "logix_cod_slot"
+    db.create_replication_slot(slot_name, start_lsn=0)
 
-    Steps:
-        1. Create SourceDatabase and replication slot "logix_cod_slot" at LSN 0.
-        2. Pause connector (`pause_connector`), then generate non-CDC WAL load (`write_noise_events`).
-        3. Measure `lag_while_paused_bytes` and check `alert_triggered = lag_while_paused_bytes > wal_alert_threshold_bytes`.
-        4. Recovery A (Heartbeat): `resume_connector` -> `emit_heartbeat` -> measure `lag_after_heartbeat_bytes`.
-        5. Recovery B (Long-term stop): `drop_replication_slot` -> `reclaim_wal` -> measure `retained_wal_after_drop_bytes`.
-    """
-    # TODO 6: Replace placeholder with Slot Hygiene drill implementation.
-    _ = (wal_alert_threshold_bytes, noise_writes)
+    db.pause_connector(slot_name)
+    db.write_noise_events(count=noise_writes, bytes_each=4096)
+
+    lag_while_paused_bytes = db.get_slot_lag_bytes(slot_name)
+    alert_triggered = lag_while_paused_bytes > wal_alert_threshold_bytes
+
+    db.resume_connector(slot_name)
+    db.emit_heartbeat(slot_name)
+    lag_after_heartbeat_bytes = db.get_slot_lag_bytes(slot_name)
+
+    db.drop_replication_slot(slot_name)
+    db.reclaim_wal()
+    retained_wal_after_drop_bytes = db.total_retained_wal_bytes()
+
     return {
-        "lag_while_paused_bytes": 0,
-        "alert_triggered": False,
-        "lag_after_heartbeat_bytes": -1,
-        "retained_wal_after_drop_bytes": -1,
+        "lag_while_paused_bytes": lag_while_paused_bytes,
+        "alert_triggered": alert_triggered,
+        "lag_after_heartbeat_bytes": lag_after_heartbeat_bytes,
+        "retained_wal_after_drop_bytes": retained_wal_after_drop_bytes,
     }
 
 

@@ -138,8 +138,6 @@ Bài thực hành triển khai trọn vẹn 7 hàm TODO trên 5 milestone cốt 
 | CP5 / M5 — Schema Evolution BACKWARD | 15 | Đạt | `2/2` autograder passed (`4cecb7c`), v1/v2 chấp nhận, v3/v4 từ chối đúng tên trường và lý do. |
 | **Tổng dự kiến** | **100** | **Đạt** | Đạt `10/10` core, `18/18` edge+frozen, `FROZEN OK 17/17`. |
 
-*Lưu ý nhỏ cần rà soát thêm nếu mở rộng:* Trong `consume_batch_with_sink` (CP3), nhánh lọc `op` đang ghi `("c", "u", "f")` thay vì `("c", "u", "r")` và tên topic cục bộ ghi `"logix.public.code_shipments"` — bộ test hiện tại chỉ dùng `c`/`u`/`d` nên pass 100%, nhưng nếu gặp sự kiện snapshot read `op="r"` sẽ cần đổi `"f"` thành `"r"`.
-
 ### Khai báo sử dụng AI và cách tự kiểm chứng
 
 - **Công cụ AI sử dụng:** Trợ lý AI lập trình trong IDE (Antigravity).
